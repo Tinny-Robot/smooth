@@ -76,12 +76,18 @@ pub fn draw(ui: &mut Ui, w: &What) {
             top(ui, a, true);
         }
         Island::Cpu => {
-            title(ui, &mut a, tr("Processor"), "");
+            let temp = st.stats.cpu_temp.map(|t| format!("{}°C", t.round() as i32)).unwrap_or_default();
+            title(ui, &mut a, tr("Processor"), &temp);
             let mut r = a.cut_top(80.0);
             a.cut_top(12.0);
             ui.card(r);
             r = r.inset(14.0, 12.0);
-            ui.text(&percent(st.stats.cpu), r.cut_left(86.0), 26.0, 600, c.text);
+            ui.text(&percent(st.stats.cpu), r.cut_left(80.0), 26.0, 600, c.text);
+            if let Some(t) = st.stats.cpu_temp {
+                let dial = r.cut_right(94.0);
+                r.cut_right(8.0);
+                temp_dial(ui, dial.cx(), dial.y + 47.0, 34.0, 10.0, 18, 20.0, t);
+            }
             let mut h: Vec<f32> = st.cpu.iter().copied().collect();
             while h.len() < 60 {
                 h.insert(0, 0.0);

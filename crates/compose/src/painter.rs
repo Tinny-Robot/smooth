@@ -291,6 +291,51 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round) }
         }
     }
+    /// An arc with flat ends from twelve o'clock, clockwise; `from` and `to` in 0..=1.
+    #[allow(clippy::too_many_arguments)]
+    pub fn arc_flat(&self, x: f32, y: f32, radius: f32, width: f32, from: f32, to: f32, col: Color) {
+        let len = (to - from).clamp(0.0, 1.0);
+        if len <= 0.002 {
+            return;
+        }
+        let at = |t: f32| {
+            let (s, c) = (t * std::f32::consts::TAU).sin_cos();
+            v2(x + radius * s, y - radius * c)
+        };
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(at(from), D2D1_FIGURE_BEGIN_HOLLOW);
+            s.AddArc(&D2D1_ARC_SEGMENT {
+                point: at(from + len),
+                size: D2D_SIZE_F { width: radius, height: radius },
+                rotationAngle: 0.0,
+                sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                arcSize: if len > 0.5 { D2D1_ARC_SIZE_LARGE } else { D2D1_ARC_SIZE_SMALL },
+            });
+            s.EndFigure(D2D1_FIGURE_END_OPEN);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.DrawGeometry(&g, &b, width, None) }
+        }
+    }
+    /// A tapered gauge needle pointing at `pos` (0..=1 clockwise from twelve o'clock).
+    #[allow(clippy::too_many_arguments)]
+    pub fn needle(&self, x: f32, y: f32, pos: f32, inner: f32, outer: f32, base: f32, col: Color) {
+        let (s, c) = (pos * std::f32::consts::TAU).sin_cos();
+        let (px, py) = (c, s);
+        let half = base / 2.0;
+        let tip = v2(x + outer * s, y - outer * c);
+        let left = v2(x + inner * s - half * px, y - inner * c - half * py);
+        let right = v2(x + inner * s + half * px, y - inner * c + half * py);
+        let g = self.path(|sink| unsafe {
+            sink.BeginFigure(left, D2D1_FIGURE_BEGIN_FILLED);
+            sink.AddLine(tip);
+            sink.AddLine(right);
+            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn ring(&self, x: f32, y: f32, radius: f32, width: f32, value: f32, col: Color, track: Color) {
         self.arc(x, y, radius, width, 0.0, 1.0, track);

@@ -4,7 +4,7 @@ use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
-use smooth_core::color::{Color, Palette};
+use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::feeds::Sky;
@@ -86,7 +86,10 @@ fn detail(st: &State, i: Island) -> String {
     let s = &st.stats;
     match i {
         Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(s.mem_used as f32 / s.mem_total as f32), bytes(s.mem_used)),
-        Island::Cpu => percent(s.cpu),
+        Island::Cpu => match s.cpu_temp {
+            Some(t) => format!("{} · {}°C", percent(s.cpu), t.round() as i32),
+            None => percent(s.cpu),
+        },
         Island::Disk => s.disks.first().map_or(String::new(), |d| match st.cfg.bar.disk {
             DiskShows::Free => format!("{}: {} {}", d.letter, bytes(d.free), tr("free")),
             DiskShows::Activity => format!("{}: {} {}", d.letter, percent(d.busy), tr("active")),
@@ -156,6 +159,49 @@ pub fn load_color(c: &Palette, v: f32) -> Color {
     } else {
         c.accent
     }
+}
+/// Green-to-red color for a normalized gauge position in 0..=1.
+pub fn gauge_color(v: f32) -> Color {
+    let v = v.clamp(0.0, 1.0);
+    let green = rgb(0x16a34a);
+    let lime = rgb(0x84cc16);
+    let yellow = rgb(0xfacc15);
+    let orange = rgb(0xf97316);
+    let red = rgb(0xef4444);
+    if v < 0.25 {
+        green.mix(lime, v / 0.25)
+    } else if v < 0.5 {
+        lime.mix(yellow, (v - 0.25) / 0.25)
+    } else if v < 0.75 {
+        yellow.mix(orange, (v - 0.5) / 0.25)
+    } else {
+        orange.mix(red, (v - 0.75) / 0.25)
+    }
+}
+/// Maps 30–95°C to 0–1 for the temperature dial.
+pub fn temp_level(t: f32) -> f32 {
+    ((t - 30.0) / 65.0).clamp(0.0, 1.0)
+}
+/// Semicircular segmented temperature dial with a needle and centered degree readout.
+#[allow(clippy::too_many_arguments)]
+pub fn temp_dial(ui: &mut Ui, cx: f32, cy: f32, radius: f32, width: f32, segments: usize, text_size: f32, t: f32) {
+    let start = 0.73;
+    let sweep = 0.54;
+    let gap = 0.004;
+    let step = sweep / segments as f32;
+    for i in 0..segments {
+        let a = start + i as f32 * step + gap / 2.0;
+        let b = start + (i + 1) as f32 * step - gap / 2.0;
+        let mid = (i as f32 + 0.5) / segments as f32;
+        ui.p.arc_flat(cx, cy, radius, width, a, b, gauge_color(mid));
+    }
+    let level = temp_level(t);
+    let pos = start + level * sweep;
+    let inner = radius - width * 0.62;
+    let outer = radius + width * 0.52;
+    ui.p.needle(cx, cy, pos, inner, outer, (width * 0.42).max(2.4), ui.c.text);
+    let col = gauge_color(level);
+    ui.center(&format!("{}°", t.round() as i32), rect(cx - radius * 0.9, cy - text_size * 0.95, radius * 1.8, text_size * 1.35), text_size, 700, col);
 }
 /// The empty part next to it. That is all there is to see of a limit with nothing left, so it has to say so.
 pub fn load_track(c: &Palette, v: f32) -> Color {
@@ -339,6 +385,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
                 ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
             });
+            if let Some(t) = st.stats.cpu_temp {
+                f.gap(10.0);
+                f.add(46.0, |ui, r| {
+                    temp_dial(ui, r.cx(), r.y + 30.0, 17.5, 6.0, 12, 11.5, t);
+                });
+            }
         }
         Island::Disk => {
             let d = st.stats.disks.first().cloned().unwrap_or_default();
