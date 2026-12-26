@@ -345,7 +345,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
                 if let Some(b) = &st.battery {
                     f.gap(8.0);
-                    f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
+                    let col = if b.charging {
+                        c.good
+                    } else if b.percent <= 10 && !b.plugged {
+                        c.bad
+                    } else {
+                        c.text
+                    };
+                    f.icon(battery_glyph(b), 17.0, col);
                     f.gap(3.0);
                     f.sized(&format!("{}%", b.percent), "88%", 12.5, 400, c.dim);
                 }
